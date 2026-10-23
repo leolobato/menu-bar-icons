@@ -4,7 +4,7 @@ BUILD_DIR := build
 RELEASE_APP := $(BUILD_DIR)/Build/Products/Release/$(APP_NAME).app
 INSTALL_DIR := /Applications
 
-.PHONY: all project build test install quit clean
+.PHONY: all project build test test-native install quit clean
 all: build
 
 project:
@@ -17,6 +17,10 @@ build: project
 
 test:
 	swift test
+	./scripts/check_settings.sh
+
+test-native:
+	./scripts/test-native-engine.sh
 
 install: build
 	@$(MAKE) --no-print-directory quit

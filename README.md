@@ -1,27 +1,30 @@
 # Menu Bar Icons
 
-A small macOS menu bar utility: collapse a manually arranged group on your notched primary display, and show everything when the primary display has no notch.
+A small macOS utility with one visible menu-bar button and a custom overflow bar for the icons you choose to hide.
 
-## Setup
+- **Left-click the grid button** to open or close the floating overflow bar.
+- **Click an overflow icon** to open its actual app menu. Right-click supports alternate actions.
+- **Right-click the grid button → Settings…** to choose icons and preferences.
 
-Quit Ice or other menu bar managers first. Launch Menu Bar Icons, then right-click its arrow and choose **Arrange Icons…**.
+## Settings
 
-1. Hold Command and drag the `│` divider to the desired boundary.
-2. Put icons you want to collapse **left** of the divider.
-3. Put essential icons and this app’s arrow **right** of the divider.
-4. Right-click the arrow and choose **Finish Arranging**.
+The settings window follows the sibling Meetings app: a native tabbed window, grouped sections, and System / Light / Dark appearance.
 
-The app starts expanded until you finish this setup. Left-click the arrow to show or hide the collapsible group on the laptop. A reveal stays open until you click again or the primary display mode changes. Right-click for arrangement, launch at login, and quit.
+- **General:** appearance, launch at login, and **Automatically show icons on a notchless primary display** (on by default). This follows the primary display, not simply any connected monitor.
+- **Icons:** turn off **Always visible** for icons that belong in the overflow bar. New icons stay visible by default. Choices are saved per identifiable item.
+- **Permissions:** grant Accessibility for identifying, moving, and activating icons, and Screen Recording for capturing their actual appearance. Captures stay in memory. Missing permissions keep icons visible.
 
-Icons right of the divider are never deliberately hidden or rearranged by this utility. They still need to fit in the physical menu bar. macOS controls third-party icon positions and restoration; this is a positional divider, not an application pinning database.
+Quit Ice or other menu-bar managers before using this app. An invisible internal spacer hides the selected group; there is no divider to arrange. The app moves that boundary and selected hidden icons, leaving pinned icons in place. macOS still limits how many visible icons physically fit.
 
-The primary display determines the automatic mode, even with multiple displays connected. The **Auto-show on Notchless Primary Display** setting is enabled by default and shows everything on a notchless primary display, regardless of pixel width. Turn it off to allow collapsing on any display. The app reevaluates after display changes and wake. While a display change settles it reveals the group. Normal quit reveals icons; process exit removes the spacer.
+Unknown or protected icons stay visible. On macOS 26, Control Center hosts many third-party icons, so the app resolves the originating application before saving a choice. Private WindowServer APIs are isolated in `MenuBarIcons/Engine` and failures leave the menu bar expanded.
 
-If the arrow becomes inaccessible, reopen the app from Finder or run `open -a MenuBarIcons` to reveal the group and enter arrangement mode.
+The overflow bar displays captured icons and temporarily brings a selected native item into accessible menu-bar space to open its real interface. Its icon is restored after that interface closes. If macOS cannot complete an operation, the app reveals icons and reports the error in Settings.
+
+Reopen the app from Finder to open Settings. Quitting removes the internal spacer and reveals the hidden group. Chauffeur's keyboard shortcut is being fixed separately in its repository.
 
 ## Build
 
-Requires macOS 15+, Xcode 16+ and XcodeGen. No external Swift dependencies or accessibility/screen-recording permissions.
+Requires macOS 15+, Xcode 16+ and XcodeGen. No third-party Swift dependencies.
 
 ```sh
 make build
@@ -29,21 +32,12 @@ make test
 make install
 ```
 
-Builds are ad-hoc signed by default. To use your Developer ID, copy `Configuration/LocalSigning.xcconfig.example` to `Configuration/LocalSigning.xcconfig` and fill in your team. Open the generated `MenuBarIcons.xcodeproj` to develop in Xcode; edit `project.yml` for project settings.
+Builds are ad-hoc signed by default. For stable personal signing, copy `Configuration/LocalSigning.xcconfig.example` to `Configuration/LocalSigning.xcconfig` and fill in your Developer ID team. Open the generated `MenuBarIcons.xcodeproj` to develop in Xcode; edit `project.yml` for project configuration.
 
 ## Verification
 
-`make test` covers first setup, display transitions, unknown displays, manual reveal persistence, and rearrangement. `make build` builds the app and verifies its signature.
+`make test` covers selection defaults, immovable items, display/permission policy, partition planning, manual rearrangement detection, pending panel cancellation, and settings persistence with an isolated preferences domain. `make build` builds the app and verifies its code signature.
 
-Interactive acceptance checklist (requires the actual menu bar and displays):
+`make test-native` runs a bounded desktop integration test with disposable status items, requiring existing Accessibility and Screen Recording permissions for the execution host. It verifies hosted window resolution, hiding, actual icon capture, native menu activation, and restoration. Its fixtures and temporary preference changes are cleaned up.
 
-- Arrange icons and confirm only the left group collapses; confirm the right group stays visible.
-- Reveal, switch focused apps, and verify the group stays revealed.
-- Connect/disconnect a display and change which display is primary; test wake and clamshell use.
-- Quit/relaunch and confirm ordering persists. Terminate the process and confirm icons return.
-- Reverse the divider/arrow order and confirm hiding fails open; reopen the app to recover.
-- Enable launch at login from the installed app and verify on next login.
-
-These interactive checks are not replaced by the policy tests. Chauffeur’s hidden-icon keyboard shortcut is being fixed separately in its own repository.
-
-Screen selection uses the first `NSScreen.screens` entry, which Apple documents as the primary display, rather than the screen of the focused window: [Apple NSScreen documentation](https://developer.apple.com/documentation/AppKit/NSScreen/screens).
+Native verification must additionally exercise actual item capture and movement, opening and dismissing native menus, real display changes, wake, login, and restart persistence. Automated policy tests alone do not establish those behaviors. See the implementation ledger in `docs/superpowers/plans/2026-10-24-overflow-bar.md` for the checks performed in this revision.
