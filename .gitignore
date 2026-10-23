@@ -1,0 +1,9 @@
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+Configuration/LocalSigning.xcconfig
+.DS_Store
+.superpowers/

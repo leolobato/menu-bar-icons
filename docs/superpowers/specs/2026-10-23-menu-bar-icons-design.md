@@ -16,15 +16,13 @@ The user selected a manually arranged divider over automatic overflow detection.
 - Proposed default: automatic collapsing on a notched primary display, expanded on a primary display without a notch. Use the primary menu-bar display, not the screen of the currently focused window or the mere presence of an external display. No arbitrary pixel-width threshold in v1.
 - Reevaluate after display configuration changes and wake, allowing display layout to settle. Show all while the display configuration is uncertain.
 - On the laptop, clicking the control reveals or collapses the group. Keep a manually revealed group open until the next click or display-mode transition; no automatic timer in v1.
-- On a primary display without a notch, keep the group expanded. Restore automatic behavior when returning to the notched primary display.
+- Provide a saved “Auto-show on Notchless Primary Display” setting, enabled by default (confirmed by the user). With it off, permit manual hiding on either display type. With it on, on a primary display without a notch, keep the group expanded. Restore automatic behavior when returning to the notched primary display.
 - Reveal all before normal quit. Process exit removes the app's spacer; verify recovery after termination as well.
 - Provide a small menu with launch-at-login, show/hide where applicable, arrangement instructions, and quit. No settings window is needed initially.
 
-## Chauffeur shortcut
+## Chauffeur shortcut — excluded from this implementation
 
-Chauffeur's current `Sources/ChauffeurNotifications/ServiceMenu.swift` handles its shortcut by calling `statusItem.button.performClick(nil)`. Ice's hidden-item activation path first moves an item into visible space. These code paths suggest the shortcut fails because it relies on an off-screen status-item anchor; this is a hypothesis pending reproduction.
-
-Include a narrowly scoped fix in the Chauffeur repository: opening its menu from the keyboard must work while its status item is hidden, without requiring this utility to intercept Control-Space. Prefer a standalone menu popup at a visible, clamped screen location for keyboard invocation if reproduction confirms the anchor failure. Preserve normal icon-click behavior and menu rebuilding, dismissal, and keyboard navigation. Precise positioning and API choice are builder decisions to validate against AppKit behavior. This must also work when hiding is caused by Ice, without requiring an integration protocol between applications.
+The user will fix Chauffeur separately. Do not modify that repository.
 
 ## Project setup and boundaries
 
@@ -38,4 +36,4 @@ No automatic overflow calculation, app-by-app pinning database, automatic icon r
 
 ## Validation
 
-Build and verify signing using the sibling conventions. Unit-test display-policy transitions independently from AppKit where meaningful. On the real menu bar, verify arrangement persistence, the essential group's visibility when collapsing, expand/collapse, primary-display changes in both directions, sleep/wake, and quit/termination recovery. Verify Chauffeur's shortcut with its icon visible and hidden, including menu dismissal, keyboard selection, and repeated invocation. Clearly distinguish compiled/unit-tested results from interactive checks not yet performed.
+Build and verify signing using the sibling conventions. Unit-test display-policy transitions independently from AppKit where meaningful. On the real menu bar, verify arrangement persistence, the essential group's visibility when collapsing, expand/collapse, primary-display changes in both directions, sleep/wake, and quit/termination recovery. Clearly distinguish compiled/unit-tested results from interactive checks not yet performed.
