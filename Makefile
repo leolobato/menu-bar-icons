@@ -14,6 +14,7 @@ build: project
 	xcodebuild -project $(PROJECT) -scheme $(APP_NAME) -configuration Release \
 		-destination 'platform=macOS' -derivedDataPath $(BUILD_DIR) build
 	codesign --verify --strict --verbose=2 "$(RELEASE_APP)"
+	./scripts/verify_signing.sh "$(RELEASE_APP)"
 
 test:
 	swift test

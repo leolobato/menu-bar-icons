@@ -32,7 +32,7 @@ make test
 make install
 ```
 
-Builds are ad-hoc signed by default. For stable personal signing, copy `Configuration/LocalSigning.xcconfig.example` to `Configuration/LocalSigning.xcconfig` and fill in your Developer ID team. Open the generated `MenuBarIcons.xcodeproj` to develop in Xcode; edit `project.yml` for project configuration.
+Builds require certificate-backed Developer ID signing so Accessibility approvals survive rebuilds. Copy `Configuration/LocalSigning.xcconfig.example` to `Configuration/LocalSigning.xcconfig` and fill in your Developer ID team. Ad-hoc builds are rejected by the signing check. [Apple explains how permissions are tied to code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). If upgrading from an older ad-hoc build, reapprove Accessibility and Screen Recording once in System Settings. Open the generated `MenuBarIcons.xcodeproj` to develop in Xcode; edit `project.yml` for project configuration.
 
 ## Verification
 

@@ -5,16 +5,37 @@ struct SettingsView: View {
     @Bindable var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedPane = Pane.general
+
+    private enum Pane: String, CaseIterable, Identifiable {
+        case general = "General", icons = "Icons", permissions = "Permissions"
+        var id: Self { self }
+    }
 
     private var palette: MenuBarIconsPalette { MenuBarIconsPalette(scheme: colorScheme) }
 
     var body: some View {
-        TabView {
-            general.tabItem { Label("General", systemImage: "gearshape") }
-            icons.tabItem { Label("Icons", systemImage: "menubar.rectangle") }
-            permissions.tabItem { Label("Permissions", systemImage: "hand.raised") }
+        VStack(spacing: 0) {
+            Picker("Settings section", selection: $selectedPane) {
+                ForEach(Pane.allCases) { pane in Text(pane.rawValue).tag(pane) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 360)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+
+            Divider()
+
+            Group {
+                switch selectedPane {
+                case .general: general
+                case .icons: icons
+                case .permissions: permissions
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .tabViewStyle(.grouped)
         .frame(width: 640, height: 560)
         .background(palette.canvas)
         .foregroundStyle(palette.foreground)
@@ -26,8 +47,11 @@ struct SettingsView: View {
         }
     }
 
+    private var hasMissingPermissions: Bool { !model.hasAccessibility || !model.hasScreenRecording }
+
     private var general: some View {
         pane {
+            if hasMissingPermissions { feedback }
             Section("Appearance") {
                 Picker("Appearance", selection: $model.appearance) {
                     ForEach(AppAppearance.allCases) { appearance in
@@ -46,12 +70,13 @@ struct SettingsView: View {
                 Button("Open Login Items Settings…") { model.openLoginSettings() }
                 help("macOS may ask you to approve Menu Bar Icons in Login Items.")
             }
-            feedback
+            if !hasMissingPermissions { feedback }
         }
     }
 
     private var icons: some View {
         pane {
+            if hasMissingPermissions { feedback }
             Section {
                 HStack {
                     Text("Menu bar icons").font(.headline)
@@ -71,7 +96,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            feedback
+            if !hasMissingPermissions { feedback }
         }
     }
 
@@ -82,6 +107,9 @@ struct SettingsView: View {
                 help("Allows Menu Bar Icons to identify, move, and open your menu bar items.")
                 Button(model.hasAccessibility ? "Open Accessibility Settings…" : "Allow Accessibility…") {
                     model.requestAccessibility()
+                }
+                if !model.hasAccessibility {
+                    help("If the switch is already on, turn it off and on again. An older build’s approval may no longer match this app. If that does not help, remove the entry and add this copy from Applications.")
                 }
             }
             Section("Screen Recording") {
@@ -156,10 +184,24 @@ struct SettingsView: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+                missingPermissionButtons
+            }
+        } else if !model.hasAccessibility || !model.hasScreenRecording {
+            Section("Permissions needed") {
+                missingPermissionButtons
             }
         }
         if !model.statusMessage.isEmpty {
             Section { help(model.statusMessage) }
+        }
+    }
+
+    @ViewBuilder private var missingPermissionButtons: some View {
+        if !model.hasAccessibility {
+            Button("Open Accessibility Settings…") { model.openAccessibilitySettings() }
+        }
+        if !model.hasScreenRecording {
+            Button("Open Screen Recording Settings…") { model.openScreenRecordingSettings() }
         }
     }
 

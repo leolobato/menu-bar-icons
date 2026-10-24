@@ -78,5 +78,12 @@ final class AppModel {
     func refresh() async { await refreshHandler?() }
     func requestAccessibility() { accessibilityHandler?() }
     func requestScreenRecording() { recordingHandler?() }
+    func openAccessibilitySettings() { openPrivacySettings("Privacy_Accessibility") }
+    func openScreenRecordingSettings() { openPrivacySettings("Privacy_ScreenCapture") }
     func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
+
+    private func openPrivacySettings(_ pane: String) {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) else { return }
+        NSWorkspace.shared.open(url)
+    }
 }
