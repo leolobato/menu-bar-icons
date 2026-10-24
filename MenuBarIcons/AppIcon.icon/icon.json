@@ -1,0 +1,18 @@
+{
+  "fill": {
+    "solid": "srgb:0.04706,0.10588,0.12941,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Menu bar and overflow",
+      "layers": [
+        { "name": "Overflow tray", "image-name": "overflow.svg", "glass": false },
+        { "name": "Menu bar", "image-name": "menu-bar.svg", "glass": false }
+      ],
+      "shadow": { "kind": "none", "opacity": 0 },
+      "specular": false,
+      "translucency": { "enabled": false, "value": 0 }
+    }
+  ],
+  "supported-platforms": { "squares": "shared" }
+}

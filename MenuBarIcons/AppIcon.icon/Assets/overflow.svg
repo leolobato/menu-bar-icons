@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Floating overflow tray</title>
+  <path d="m768 510 32-42 32 42z" fill="#5AAFA3"/>
+  <rect x="264" y="502" width="608" height="268" rx="52" fill="#5AAFA3"/>
+  <rect x="332" y="594" width="84" height="84" rx="22" fill="#E2F7ED"/>
+  <circle cx="568" cy="636" r="45" fill="#E2F7ED"/>
+  <path d="M750 591c5-9 17-9 22 0l42 70c5 9-1 20-11 20h-84c-10 0-16-11-11-20z" fill="#E2F7ED"/>
+</svg>

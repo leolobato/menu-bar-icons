@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: org.lobato
   deploymentTarget:
     macOS: "15.0"
-  xcodeVersion: "16.0"
+  xcodeVersion: "26.0"
 configFiles:
   Debug: Configuration/Base.xcconfig
   Release: Configuration/Base.xcconfig
@@ -13,8 +13,13 @@ targets:
     platform: macOS
     sources:
       - path: MenuBarIcons
+        excludes: [AppIcon.icon]
+      - path: MenuBarIcons/AppIcon.icon
+        type: file
+        buildPhase: resources
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
         PRODUCT_NAME: MenuBarIcons
         MARKETING_VERSION: "1.0"

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/app-icon.png" alt="Menu Bar Icons app icon" width="160" />
+</p>
+
 # Menu Bar Icons
 
 A small macOS utility with one visible menu-bar button and a custom overflow bar for the icons you choose to hide.
@@ -22,9 +26,11 @@ The overflow bar displays captured icons and temporarily brings a selected nativ
 
 Reopen the app from Finder to open Settings. Quitting removes the internal spacer and reveals the hidden group. Chauffeur's keyboard shortcut is being fixed separately in its repository.
 
+The app icon uses two editable SVG layers in `MenuBarIcons/AppIcon.icon`, matching the sibling projects’ Icon Composer format. Xcode compiles the vector artwork into the app’s icon resources.
+
 ## Build
 
-Requires macOS 15+, Xcode 16+ and XcodeGen. No third-party Swift dependencies.
+Requires macOS 15+, Xcode 26+ and XcodeGen. No third-party Swift dependencies.
 
 ```sh
 make build
