@@ -60,8 +60,19 @@ final class OverflowPanel {
         material.material = .popover
         material.blendingMode = .behindWindow
         material.state = .active
+        // Mask the backdrop as well as the content. Layer clipping alone leaves
+        // the behind-window material and window shadow rectangular at the corners.
+        let radius: CGFloat = 12
+        let mask = NSImage(size: NSSize(width: radius * 2 + 1, height: radius * 2 + 1), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        mask.resizingMode = .stretch
+        material.maskImage = mask
         material.wantsLayer = true
-        material.layer?.cornerRadius = 12
+        material.layer?.cornerRadius = radius
         material.layer?.masksToBounds = true
         let hosting = NSHostingView(rootView: content)
         hosting.translatesAutoresizingMaskIntoConstraints = false

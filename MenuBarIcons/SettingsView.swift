@@ -133,7 +133,10 @@ struct SettingsView: View {
     private func iconRow(_ item: IconRow) -> some View {
         HStack(spacing: 12) {
             Group {
-                if let image = item.image {
+                if item.name == "Clock", !item.canMove {
+                    Image(systemName: "clock")
+                        .font(.system(size: 18))
+                } else if let image = item.image {
                     Image(nsImage: image).resizable().scaledToFit()
                 } else {
                     Image(systemName: "rectangle.dashed")

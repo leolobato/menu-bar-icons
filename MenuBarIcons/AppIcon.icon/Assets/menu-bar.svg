@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <title>Menu bar with visible icons</title>
-  <rect x="152" y="244" width="720" height="164" rx="44" fill="#B4EBDD"/>
-  <path d="M432 244h160v28c0 18-14 32-32 32h-96c-18 0-32-14-32-32z" fill="#0C1B21"/>
-  <rect x="204" y="316" width="120" height="20" rx="10" fill="#235453"/>
-  <circle cx="652" cy="326" r="22" fill="#235453"/>
-  <circle cx="724" cy="326" r="22" fill="#235453"/>
-  <rect x="778" y="304" width="44" height="44" rx="12" fill="#235453"/>
+  <title>Three menu bar icons</title>
+  <rect x="184" y="344" width="656" height="336" rx="96" fill="#B4EBDD"/>
+  <g fill="#0C1B21">
+    <circle cx="352" cy="512" r="40"/>
+    <circle cx="512" cy="512" r="40"/>
+    <circle cx="672" cy="512" r="40"/>
+  </g>
 </svg>

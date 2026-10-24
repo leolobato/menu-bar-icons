@@ -4,15 +4,26 @@
   },
   "groups": [
     {
-      "name": "Menu bar and overflow",
+      "name": "Menu bar",
       "layers": [
-        { "name": "Overflow tray", "image-name": "overflow.svg", "glass": false },
-        { "name": "Menu bar", "image-name": "menu-bar.svg", "glass": false }
+        {
+          "name": "Menu bar",
+          "image-name": "menu-bar.svg",
+          "glass": false
+        }
       ],
-      "shadow": { "kind": "none", "opacity": 0 },
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
       "specular": false,
-      "translucency": { "enabled": false, "value": 0 }
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
     }
   ],
-  "supported-platforms": { "squares": "shared" }
+  "supported-platforms": {
+    "squares": "shared"
+  }
 }
