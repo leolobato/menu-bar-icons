@@ -7,6 +7,10 @@ final class OverflowPanel {
     private var localMonitor: EventMonitorToken?
     private var globalMonitor: EventMonitorToken?
     private var anchor = NSRect.zero
+    private var screen: NSScreen?
+    private var hosting: NSHostingView<OverflowContent>?
+    private var onSelect: (String, Bool) -> Void = { _, _ in }
+    private var onSettings: () -> Void = {}
 
     var isVisible: Bool { panel?.isVisible == true }
 
@@ -20,17 +24,12 @@ final class OverflowPanel {
     ) {
         close()
         self.anchor = anchor
-
-        let availableWidth = max(1, screen.visibleFrame.width - 24)
-        let itemWidth = items.reduce(CGFloat.zero) { $0 + OverflowIconButton.width(for: $1) + 4 }
-        let width = min(availableWidth, items.isEmpty ? 320 : max(140, itemWidth + 74))
-        let height: CGFloat = items.isEmpty ? 112 : 60
-        let bounds = screen.visibleFrame.insetBy(dx: 12, dy: 8)
-        let x = min(max(anchor.midX - width / 2, bounds.minX), bounds.maxX - width)
-        let y = max(bounds.minY, min(anchor.minY - height - 6, bounds.maxY - height))
+        self.screen = screen
+        self.onSelect = onSelect
+        self.onSettings = onSettings
 
         let panel = OverflowWindow(
-            contentRect: NSRect(x: x, y: y, width: width, height: height),
+            contentRect: frame(for: items),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -45,17 +44,6 @@ final class OverflowPanel {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.setAccessibilityLabel("Hidden menu bar icons")
 
-        let content = OverflowContent(
-            items: items,
-            onSelect: { [weak self] id, rightClick in
-                self?.close()
-                onSelect(id, rightClick)
-            },
-            onSettings: { [weak self] in
-                self?.close()
-                onSettings()
-            }
-        )
         let material = NSVisualEffectView()
         material.material = .popover
         material.blendingMode = .behindWindow
@@ -74,7 +62,7 @@ final class OverflowPanel {
         material.wantsLayer = true
         material.layer?.cornerRadius = radius
         material.layer?.masksToBounds = true
-        let hosting = NSHostingView(rootView: content)
+        let hosting = NSHostingView(rootView: content(for: items))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         material.addSubview(hosting)
         NSLayoutConstraint.activate([
@@ -85,9 +73,47 @@ final class OverflowPanel {
         ])
         panel.contentView = material
         self.panel = panel
+        self.hosting = hosting
         installDismissalMonitors()
         // Keep the current application active so an icon can open its real menu.
         panel.orderFrontRegardless()
+    }
+
+    /// Replaces the icons of the open panel without closing it.
+    func update(items: [IconRow]) {
+        guard let panel, let hosting else { return }
+        hosting.rootView = content(for: items)
+        panel.setFrame(frame(for: items), display: true)
+    }
+
+    private func content(for items: [IconRow]) -> OverflowContent {
+        OverflowContent(
+            items: items,
+            onSelect: { [weak self] id, rightClick in
+                guard let self else { return }
+                let onSelect = self.onSelect
+                self.close()
+                onSelect(id, rightClick)
+            },
+            onSettings: { [weak self] in
+                guard let self else { return }
+                let onSettings = self.onSettings
+                self.close()
+                onSettings()
+            }
+        )
+    }
+
+    private func frame(for items: [IconRow]) -> NSRect {
+        guard let screen else { return .zero }
+        let availableWidth = max(1, screen.visibleFrame.width - 24)
+        let itemWidth = items.reduce(CGFloat.zero) { $0 + OverflowIconButton.width(for: $1) + 4 }
+        let width = min(availableWidth, items.isEmpty ? 320 : max(140, itemWidth + 74))
+        let height: CGFloat = items.isEmpty ? 112 : 60
+        let bounds = screen.visibleFrame.insetBy(dx: 12, dy: 8)
+        let x = min(max(anchor.midX - width / 2, bounds.minX), bounds.maxX - width)
+        let y = max(bounds.minY, min(anchor.minY - height - 6, bounds.maxY - height))
+        return NSRect(x: x, y: y, width: width, height: height)
     }
 
     func close() {
@@ -97,6 +123,7 @@ final class OverflowPanel {
         globalMonitor = nil
         panel?.orderOut(nil)
         panel = nil
+        hosting = nil
     }
 
     private func installDismissalMonitors() {

@@ -11,11 +11,19 @@ struct OverflowPolicy {
             && (!autoShow || mode == .notched)
     }
 
+    /// The boundary goes to the far left, then hidden items move to its left.
+    /// A crowded menu bar hides its left part behind the notch or app menus,
+    /// where macOS cannot drop an item beside a chosen neighbor, only at the
+    /// far left. Both steps work there, so visible items never need placing.
     func layout(items: [LayoutCandidate], control: LayoutCandidate) -> MenuBarLayoutPlan {
-        let visible = items.filter { !shouldHide(id: $0.id, canMove: $0.canMove) } + [control]
         let hidden = items.filter { shouldHide(id: $0.id, canMove: $0.canMove) }.sorted { $0.x < $1.x }
-        return MenuBarLayoutPlan(anchorID: visible.min(by: { $0.x < $1.x })!.id,
+        return MenuBarLayoutPlan(anchorID: (items + [control]).min(by: { $0.x < $1.x })!.id,
                                  hiddenIDs: hidden.map(\.id))
+    }
+
+    /// An arranged bar keeps its boundary, so forced relayouts drag nothing.
+    func boundaryIsPlaced(items: [LayoutCandidate], control: LayoutCandidate, boundaryMaxX: Double) -> Bool {
+        (items + [control]).allSatisfy { shouldHide(id: $0.id, canMove: $0.canMove) || $0.x >= boundaryMaxX - 2 }
     }
 
     func matchesLayout(items: [LayoutCandidate], control: LayoutCandidate,
@@ -33,28 +41,6 @@ struct LayoutCandidate {
     let x: Double
     let canMove: Bool
     var width: Double = 0
-}
-
-struct PanelPresentationIntent {
-    private var generation: UInt64 = 0
-    private var pending = false
-
-    mutating func toggle() -> UInt64? {
-        generation &+= 1
-        pending.toggle()
-        return pending ? generation : nil
-    }
-
-    mutating func cancel() {
-        generation &+= 1
-        pending = false
-    }
-
-    mutating func consume(_ token: UInt64) -> Bool {
-        guard pending && token == generation else { return false }
-        pending = false
-        return true
-    }
 }
 
 struct MenuBarLayoutPlan {

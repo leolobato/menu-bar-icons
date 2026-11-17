@@ -6,7 +6,7 @@ struct IconRow: Identifiable {
     let id: String
     let name: String
     let image: NSImage?
-    let alwaysVisible: Bool
+    let prioritized: Bool
     let canMove: Bool
 }
 
@@ -64,13 +64,13 @@ final class AppModel {
 
     var policy: OverflowPolicy { OverflowPolicy(hiddenIDs: hiddenIDs, autoShow: autoShow) }
 
-    func setAlwaysVisible(_ id: String, _ value: Bool) {
+    func setPrioritized(_ id: String, _ value: Bool) {
         guard items.contains(where: { $0.id == id && $0.canMove }) else { return }
         if value { hiddenIDs.remove(id) } else { hiddenIDs.insert(id) }
         defaults.set(hiddenIDs.sorted(), forKey: "HiddenIconIDs")
         items = items.map { row in
             IconRow(id: row.id, name: row.name, image: row.image,
-                alwaysVisible: !policy.shouldHide(id: row.id, canMove: row.canMove), canMove: row.canMove)
+                prioritized: !policy.shouldHide(id: row.id, canMove: row.canMove), canMove: row.canMove)
         }
         configurationChanged?()
     }

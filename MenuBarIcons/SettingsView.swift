@@ -83,7 +83,7 @@ struct SettingsView: View {
                     Spacer()
                     refreshButton
                 }
-                help("Keep essential icons in the menu bar. Other movable icons appear in the overflow strip.")
+                help("Prioritized icons stay in the menu bar while there is room. Icons that don’t fit, and all other movable icons, appear in the overflow strip.")
                 if model.items.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("No menu bar icons found").font(.callout.weight(.medium))
@@ -153,19 +153,19 @@ struct SettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Always visible")
+            Text("Prioritize")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize()
-            Toggle("Always visible", isOn: Binding(
-                get: { item.alwaysVisible },
-                set: { model.setAlwaysVisible(item.id, $0) }
+            Toggle("Prioritize", isOn: Binding(
+                get: { item.prioritized },
+                set: { model.setPrioritized(item.id, $0) }
             ))
             .labelsHidden()
             .toggleStyle(.switch)
             .fixedSize()
             .disabled(!item.canMove || model.isRefreshing)
-            .accessibilityLabel("Always show \(item.name)")
+            .accessibilityLabel("Prioritize \(item.name) in the menu bar")
         }
         .padding(.vertical, 3)
     }

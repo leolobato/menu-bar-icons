@@ -29,25 +29,48 @@ import Testing
     #expect(!policy.shouldCollapse(mode: .notched, hasAccessibility: true, hasScreenRecording: true))
 }
 
-@Test func layoutMovesBoundaryBeforePinnedItemsInsteadOfMovingThem() {
+@Test func layoutMovesBoundaryToFarLeftAndOnlyHiddenItemsPastIt() {
     let policy = OverflowPolicy(hiddenIDs: ["hidden", "fixed"])
     let plan = policy.layout(items: [
-        LayoutCandidate(id: "hidden", x: 10, canMove: true),
+        LayoutCandidate(id: "pinned", x: 10, canMove: true),
         LayoutCandidate(id: "fixed", x: 20, canMove: false),
-        LayoutCandidate(id: "pinned", x: 30, canMove: true)
+        LayoutCandidate(id: "hidden", x: 30, canMove: true)
     ], control: LayoutCandidate(id: "control", x: 40, canMove: true))
-    #expect(plan.anchorID == "fixed")
+    // A pinned item at the far left may sit behind the notch, where macOS
+    // cannot place the boundary immediately before it.
+    #expect(plan.anchorID == "pinned")
     #expect(plan.hiddenIDs == ["hidden"])
 }
 
-@Test func controlAnchorsLayoutWhenAllOtherItemsHidden() {
+@Test func leftmostHiddenItemAnchorsLayout() {
     let policy = OverflowPolicy(hiddenIDs: ["one", "two"])
     let plan = policy.layout(items: [
         LayoutCandidate(id: "two", x: 20, canMove: true),
         LayoutCandidate(id: "one", x: 10, canMove: true)
     ], control: LayoutCandidate(id: "control", x: 30, canMove: true))
-    #expect(plan.anchorID == "control")
+    #expect(plan.anchorID == "one")
     #expect(plan.hiddenIDs == ["one", "two"])
+}
+
+@Test func controlAnchorsLayoutWhenItIsLeftmost() {
+    let policy = OverflowPolicy(hiddenIDs: ["one"])
+    let plan = policy.layout(items: [LayoutCandidate(id: "one", x: 20, canMove: true)],
+                             control: LayoutCandidate(id: "control", x: 10, canMove: true))
+    #expect(plan.anchorID == "control")
+}
+
+@Test func arrangedBoundaryStaysInPlace() {
+    let policy = OverflowPolicy(hiddenIDs: ["hidden"])
+    let control = LayoutCandidate(id: "control", x: 60, canMove: true)
+    let hidden = LayoutCandidate(id: "hidden", x: 10, canMove: true)
+    #expect(policy.boundaryIsPlaced(items: [hidden, LayoutCandidate(id: "pinned", x: 40, canMove: true)],
+                                    control: control, boundaryMaxX: 40))
+    #expect(policy.boundaryIsPlaced(items: [LayoutCandidate(id: "hidden", x: 50, canMove: true)],
+                                    control: control, boundaryMaxX: 40))
+    #expect(!policy.boundaryIsPlaced(items: [hidden, LayoutCandidate(id: "pinned", x: 20, canMove: true)],
+                                     control: control, boundaryMaxX: 40))
+    #expect(!policy.boundaryIsPlaced(items: [hidden], control: LayoutCandidate(id: "control", x: 20, canMove: true),
+                                     boundaryMaxX: 40))
 }
 
 @Test func manualMovesInvalidateCollapsedLayout() {
@@ -58,28 +81,6 @@ import Testing
     #expect(policy.matchesLayout(items: [hidden, pinned], control: control, boundaryMinX: -1000, boundaryMaxX: 100))
     #expect(!policy.matchesLayout(items: [hidden, LayoutCandidate(id: "pinned", x: -1030, canMove: true, width: 20)], control: control, boundaryMinX: -1000, boundaryMaxX: 100))
     #expect(!policy.matchesLayout(items: [hidden, pinned], control: LayoutCandidate(id: "control", x: -1050, canMove: true, width: 20), boundaryMinX: -1000, boundaryMaxX: 100))
-}
-
-@Test func pendingPanelOpenCanBeToggledOff() {
-    var intent = PanelPresentationIntent()
-    let first = intent.toggle()!
-    let toggledOff = intent.toggle()
-    #expect(toggledOff == nil)
-    let firstAccepted = intent.consume(first)
-    #expect(!firstAccepted)
-    let next = intent.toggle()!
-    let nextAccepted = intent.consume(next)
-    let repeatedAccepted = intent.consume(next)
-    #expect(nextAccepted)
-    #expect(!repeatedAccepted)
-}
-
-@Test func settingsInvalidatesPendingPanelOpen() {
-    var intent = PanelPresentationIntent()
-    let pending = intent.toggle()!
-    intent.cancel()
-    let accepted = intent.consume(pending)
-    #expect(!accepted)
 }
 
 @Test func revealChecksWholeIconRatherThanOnlyAnchor() {

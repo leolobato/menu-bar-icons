@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
+import OSLog
 import SwiftUI
+
+private let log = Logger(subsystem: "org.lobato.menubaricons", category: "layout")
 
 /// Owns the single visible button and serializes all native icon movements.
 @MainActor
@@ -16,12 +19,14 @@ final class StatusBarController: NSObject {
     private var operation: Task<Void, Never>?
     private var managedItems: [ManagedMenuItem] = []
     private var lastLayout: String?
+    /// Icons whose layout last failed. Every attempt drags icons with the
+    /// cursor, so the heartbeat and clicks must not retry it indefinitely.
+    private var failedLayout: String?
     private var pendingLayout = false
     private var epoch = 0
     private var stopped = false
     private var collapsed = false
     private var mode = DisplayMode.unknown
-    private var panelIntent = PanelPresentationIntent()
     private var interfaceMonitor: Task<Void, Never>?
     private var deferredRestores: [String: NativePresentation] = [:]
     private var pendingActivation: Task<Void, Never>?
@@ -47,7 +52,7 @@ final class StatusBarController: NSObject {
         control.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         model.configurationChanged = { [weak self] in self?.invalidateLayout() }
         model.appearanceChanged = { [weak self] in self?.closeOverflow() }
-        model.refreshHandler = { [weak self] in await self?.refreshNow() }
+        model.refreshHandler = { [weak self] in await self?.refreshNow(force: true) }
         model.accessibilityHandler = { [weak self] in self?.engine.requestAccessibility() }
         model.recordingHandler = { [weak self] in self?.engine.requestScreenRecording() }
         NSApp.appearance = model.appearance.nativeAppearance
@@ -68,7 +73,6 @@ final class StatusBarController: NSObject {
     }
 
     private func closeOverflow() {
-        panelIntent.cancel()
         pendingActivation?.cancel()
         pendingActivation = nil
         overflow.close()
@@ -118,9 +122,10 @@ final class StatusBarController: NSObject {
         if pendingLayout && !stopped { scheduleRefresh() }
     }
 
-    private func refreshNow() async {
+    private func refreshNow(force: Bool = false) async {
         if let operation { await operation.value }
         guard !stopped else { return }
+        if force { pendingLayout = true }
         scheduleRefresh()
         await operation?.value
     }
@@ -131,6 +136,7 @@ final class StatusBarController: NSObject {
 
     private func reconcile() async {
         let revision = epoch
+        var attemptedLayout: String?
         let force = pendingLayout
         pendingLayout = false
         model.isRefreshing = true
@@ -149,9 +155,9 @@ final class StatusBarController: NSObject {
             for (id, restoration) in deferredRestores {
                 guard onScreenWindows(pid: restoration.pid).isDisjoint(with: restoration.windows) else { continue }
                 deferredRestores.removeValue(forKey: id)
-                if collapsed, let boundaryID = engine.statusWindowID(for: boundary),
-                   let current = engine.refresh(restoration.item) {
-                    try await engine.move(current, relativeTo: boundaryID, toRight: false)
+                let item = restoration.item
+                if collapsed || !model.policy.shouldHide(id: item.id, canMove: item.isMovable) {
+                    try await restore(item)
                     try checkCurrent(revision)
                 }
             }
@@ -174,7 +180,7 @@ final class StatusBarController: NSObject {
             guard !hidden.isEmpty else {
                 reveal()
                 lastLayout = nil
-                model.statusMessage = "All icons visible. Turn off Always visible for icons you want in the overflow bar."
+                model.statusMessage = "All icons visible. Turn off Prioritize for icons you want in the overflow bar."
                 model.errorMessage = nil
                 return
             }
@@ -200,6 +206,12 @@ final class StatusBarController: NSObject {
                 boundaryMinX: boundaryFrame.minX, boundaryMaxX: boundaryFrame.maxX)
             } else { matchesLayout = false }
             if force || lastLayout != signature || !collapsed || !matchesLayout {
+                guard force || failedLayout != signature else {
+                    // Keep the previous error until the icons, display or settings change.
+                    reveal()
+                    return
+                }
+                attemptedLayout = signature
                 reveal()
                 try await Task.sleep(for: .milliseconds(150))
                 try checkCurrent(revision)
@@ -212,21 +224,26 @@ final class StatusBarController: NSObject {
                 }
                 let currentItems = discovered.compactMap { engine.refresh($0) }
                 guard currentItems.count == discovered.count else { throw LayoutError.changed }
-                let plan = model.policy.layout(items: currentItems.map {
+                let candidates = currentItems.map {
                     LayoutCandidate(id: $0.id, x: $0.bounds.minX, canMove: $0.isMovable)
-                }, control: LayoutCandidate(id: "internal:control", x: controlBounds.minX, canMove: true))
-                let anchorID = currentItems.first(where: { $0.id == plan.anchorID })?.windowID ?? controlID
-                // Move our invisible boundary, never the user's pinned or fixed icons.
-                let ownItem = ManagedMenuItem(id: "internal:boundary", windowID: boundaryID,
-                    name: "overflow boundary", image: nil, bounds: ownBounds, isMovable: true)
-                try await engine.move(ownItem, relativeTo: anchorID, toRight: false)
+                }
+                let controlCandidate = LayoutCandidate(id: "internal:control", x: controlBounds.minX, canMove: true)
+                let plan = model.policy.layout(items: candidates, control: controlCandidate)
+                if !model.policy.boundaryIsPlaced(items: candidates, control: controlCandidate,
+                                                  boundaryMaxX: ownBounds.maxX) {
+                    let anchorID = currentItems.first(where: { $0.id == plan.anchorID })?.windowID ?? controlID
+                    // Move our invisible boundary, never the user's pinned or fixed icons.
+                    let ownItem = ManagedMenuItem(id: "internal:boundary", windowID: boundaryID,
+                        name: "overflow boundary", image: nil, bounds: ownBounds, isMovable: true)
+                    try await engine.move(ownItem, relativeTo: anchorID, toRight: false)
+                }
                 for id in plan.hiddenIDs {
                     try checkCurrent(revision)
                     guard let item = currentItems.first(where: { $0.id == id }),
                           let current = engine.refresh(item),
                           let boundaryBounds = windowBounds(boundaryID) else { throw LayoutError.changed }
                     if current.bounds.maxX > boundaryBounds.minX + 2 {
-                        try await engine.move(current, relativeTo: boundaryID, toRight: false)
+                        try await engine.move(current, relativeTo: boundaryID, toRight: false, adjacent: false)
                     }
                 }
                 try checkCurrent(revision)
@@ -240,7 +257,9 @@ final class StatusBarController: NSObject {
                 boundary.length = 10_000
                 collapsed = true
                 lastLayout = signature
+                failedLayout = nil
             }
+            try await keepControlVisible(revision)
             model.statusMessage = "\(hidden.count) hidden icon\(hidden.count == 1 ? "" : "s") · click the menu bar button to open them."
             model.errorMessage = nil
         } catch is CancellationError {
@@ -248,15 +267,38 @@ final class StatusBarController: NSObject {
         } catch {
             reveal()
             lastLayout = nil
+            // Icons appearing mid-layout, such as the camera indicator, are
+            // transient. Only failed drags would repeat on the next attempt.
+            if let attemptedLayout, !(error is LayoutError) { failedLayout = attemptedLayout }
+            log.error("Layout failed: \(String(describing: error), privacy: .public)")
             model.errorMessage = error.localizedDescription
             model.statusMessage = "Icons remain visible because the layout could not be applied."
         }
     }
 
+    /// Icons right of the button take precedence over it, so on a crowded bar
+    /// macOS can hide the button itself. Move it beside the fixed system icons
+    /// at the right end, which macOS always draws.
+    private func keepControlVisible(_ revision: Int) async throws {
+        guard let controlID = engine.statusWindowID(for: control),
+              !EngineWindowServer.onScreenWindowIDs().contains(controlID),
+              let controlBounds = windowBounds(controlID) else { return }
+        let right = managedItems.compactMap { engine.refresh($0) }
+            .filter { $0.bounds.minX > controlBounds.minX }
+            .sorted { $0.bounds.minX < $1.bounds.minX }
+        let fixedStart = (right.lastIndex(where: \.isMovable) ?? -1) + 1
+        guard fixedStart < right.count else { return }
+        let button = ManagedMenuItem(id: "internal:control", windowID: controlID, name: "Menu Bar Icons button",
+                                     image: nil, bounds: controlBounds, isMovable: true)
+        log.info("Moving the hidden button beside \(right[fixedStart].name, privacy: .public)")
+        try await engine.move(button, relativeTo: right[fixedStart].windowID, toRight: false)
+        try checkCurrent(revision)
+    }
+
     private func publishItems() {
         model.items = managedItems.map {
             IconRow(id: $0.id, name: $0.name, image: $0.image,
-                alwaysVisible: !model.policy.shouldHide(id: $0.id, canMove: $0.isMovable), canMove: $0.isMovable)
+                prioritized: !model.policy.shouldHide(id: $0.id, canMove: $0.isMovable), canMove: $0.isMovable)
         }
     }
 
@@ -267,19 +309,47 @@ final class StatusBarController: NSObject {
         } else if overflow.isVisible {
             closeOverflow()
         } else {
-            guard let intent = panelIntent.toggle() else { return }
-            // Refresh snapshots without expanding the native bar when layout is unchanged.
+            guard let window = control.button?.window,
+                  let screen = window.screen ?? NSScreen.screens.first else { return }
+            // Open from the last snapshot. Discovery takes up to a few seconds,
+            // so refresh afterwards and update the open panel in place.
+            overflow.show(items: overflowRows(), anchor: window.frame, screen: screen, appearance: model.appearance,
+                onSelect: { [weak self] id, rightClick in self?.activate(id, rightClick: rightClick) },
+                onSettings: { [weak self] in self?.showSettings() })
             Task { [weak self] in
                 guard let self else { return }
                 await refreshNow()
-                guard !stopped, panelIntent.consume(intent), let window = control.button?.window,
-                      let screen = window.screen ?? NSScreen.screens.first else { return }
-                overflow.show(items: collapsed ? model.items.filter { !$0.alwaysVisible } : [],
-                    anchor: window.frame, screen: screen, appearance: model.appearance,
-                    onSelect: { [weak self] id, rightClick in self?.activate(id, rightClick: rightClick) },
-                    onSettings: { [weak self] in self?.showSettings() })
+                guard !stopped, overflow.isVisible else { return }
+                overflow.update(items: overflowRows())
             }
         }
+    }
+
+    /// Movable icons the menu bar does not currently draw: unprioritized icons
+    /// in the overflow, and prioritized icons macOS hides for lack of room.
+    private func overflowRows() -> [IconRow] {
+        let drawn = EngineWindowServer.onScreenWindowIDs()
+        let undrawn = Set(managedItems.filter { $0.isMovable && !drawn.contains($0.windowID) }.map(\.id))
+        return model.items.filter { undrawn.contains($0.id) }
+    }
+
+    /// Returns an icon opened from the overflow panel to where it lives.
+    private func restore(_ item: ManagedMenuItem) async throws {
+        guard let boundaryID = engine.statusWindowID(for: boundary),
+              let current = engine.refresh(item) else { throw LayoutError.changed }
+        if model.policy.shouldHide(id: item.id, canMove: item.isMovable) {
+            try await engine.move(current, relativeTo: boundaryID, toRight: false, adjacent: false)
+            return
+        }
+        // A prioritized icon rejoins the visible group, ahead of its first icon.
+        // When that spot is hidden behind the notch, macOS drops the icon at the
+        // start of the hidden part, which is still right of the boundary.
+        guard let edge = windowBounds(boundaryID)?.maxX,
+              let first = try? EngineWindowServer.menuBarWindows()
+                .filter({ $0.id != item.windowID && $0.id != boundaryID && $0.bounds.minX >= edge - 2 })
+                .min(by: { $0.bounds.minX < $1.bounds.minX }),
+              current.bounds.minX > first.bounds.minX else { return }
+        try await engine.move(current, relativeTo: first.id, toRight: false, adjacent: false)
     }
 
     private func activate(_ id: String, rightClick: Bool) {
@@ -336,9 +406,7 @@ final class StatusBarController: NSObject {
                     if !opened.isEmpty { break }
                 }
                 if opened.isEmpty {
-                    guard let boundaryID = engine.statusWindowID(for: boundary),
-                          let current = engine.refresh(item) else { throw LayoutError.changed }
-                    try await engine.move(current, relativeTo: boundaryID, toRight: false)
+                    try await restore(item)
                     try checkCurrent(revision)
                 } else {
                     // Release the serialized operation while the native interface
@@ -352,6 +420,7 @@ final class StatusBarController: NSObject {
             } catch {
                 reveal()
                 lastLayout = nil
+                log.error("Opening \(item.name, privacy: .public) failed: \(String(describing: error), privacy: .public)")
                 model.errorMessage = error.localizedDescription
                 model.statusMessage = "Icons revealed so you can access them directly."
             }

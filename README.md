@@ -6,7 +6,7 @@
 
 A small macOS app that keeps your menu bar tidy, with a floating bar for hidden icons.
 
-- Choose which icons always stay visible.
+- Prioritize the icons you want in the menu bar. Icons that don't fit move to the overflow bar.
 - Click the menu bar button to access hidden icons. Right-click for Settings.
 - Automatically show all icons when the primary display has no notch.
 

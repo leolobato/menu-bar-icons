@@ -63,6 +63,10 @@ final class MenuBarItemEngine {
     private var operating = false
     private let mouseSource = CGEventSource(stateID: .hidSystemState)
 
+    init() {
+        EngineWindowServer.allowCursorHidingInBackground()
+    }
+
     func requestAccessibility() {
         if hasAccessibility {
             openPrivacyPane("Privacy_Accessibility")
@@ -241,7 +245,11 @@ final class MenuBarItemEngine {
                                image: item.image, bounds: bounds, isMovable: item.isMovable)
     }
 
-    func move(_ item: ManagedMenuItem, relativeTo windowID: CGWindowID, toRight: Bool) async throws {
+    /// With `adjacent` false, any final position on the requested side counts.
+    /// Drops into the part of a crowded menu bar hidden by the notch or the
+    /// active app's menus land at the far left, not beside the target.
+    func move(_ item: ManagedMenuItem, relativeTo windowID: CGWindowID, toRight: Bool,
+              adjacent: Bool = true) async throws {
         guard hasAccessibility else { throw EngineError.accessibility }
         let ownPID = EngineWindowServer.ownerPID(item.windowID).flatMap { $0 == getpid() ? $0 : nil }
         guard item.isMovable, let pid = eventPIDs[item.windowID] ?? ownPID else { throw EngineError.unidentifiedItem }
@@ -252,7 +260,7 @@ final class MenuBarItemEngine {
         try await waitForIdleInput()
         _ = try await boundsWhenStable(item.windowID)
         _ = try await boundsWhenStable(windowID)
-        if (try? hasPosition(item.windowID, relativeTo: windowID, toRight: toRight)) == true { return }
+        if (try? hasPosition(item.windowID, relativeTo: windowID, toRight: toRight, adjacent: adjacent)) == true { return }
 
         for _ in 0..<3 {
             try Task.checkCancellation()
@@ -275,9 +283,9 @@ final class MenuBarItemEngine {
             // not merely that CGEvent.post returned successfully.
             for _ in 0..<25 {
                 try Task.checkCancellation()
-                if (try? hasPosition(item.windowID, relativeTo: windowID, toRight: toRight)) == true {
+                if (try? hasPosition(item.windowID, relativeTo: windowID, toRight: toRight, adjacent: adjacent)) == true {
                     try await Task.sleep(for: .milliseconds(40))
-                    if (try? hasPosition(item.windowID, relativeTo: windowID, toRight: toRight)) == true { return }
+                    if (try? hasPosition(item.windowID, relativeTo: windowID, toRight: toRight, adjacent: adjacent)) == true { return }
                 }
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -381,11 +389,13 @@ final class MenuBarItemEngine {
         return event
     }
 
-    private func hasPosition(_ item: CGWindowID, relativeTo target: CGWindowID, toRight: Bool) throws -> Bool {
+    private func hasPosition(_ item: CGWindowID, relativeTo target: CGWindowID, toRight: Bool,
+                             adjacent: Bool) throws -> Bool {
         guard let bounds = EngineWindowServer.bounds(item), let other = EngineWindowServer.bounds(target) else {
             throw EngineError.missingItem
         }
-        return abs((toRight ? bounds.minX - other.maxX : bounds.maxX - other.minX)) <= 1
+        let gap = toRight ? bounds.minX - other.maxX : other.minX - bounds.maxX
+        return (adjacent ? abs(gap) <= 1 : gap >= -1)
             && abs(bounds.midY - other.midY) <= max(bounds.height, other.height)
     }
 

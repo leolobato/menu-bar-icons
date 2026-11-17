@@ -93,23 +93,41 @@ enum EngineWindowServer {
         return descriptions.first?[kCGWindowOwnerPID as String] as? pid_t
     }
 
-    static func isFullyVisible(_ window: CGWindowID, bounds: CGRect) -> Bool {
+    /// Windows WindowServer currently draws. Status items that macOS hides
+    /// behind the notch or the active app's menus keep a frame but are absent.
+    static func onScreenWindowIDs() -> Set<CGWindowID> {
         guard let connection = symbol("CGSMainConnectionID", as: Connection.self),
               let getCount = symbol("CGSGetOnScreenWindowCount", as: Count.self),
-              let getList = symbol("CGSGetOnScreenWindowList", as: List.self) else { return false }
+              let getList = symbol("CGSGetOnScreenWindowList", as: List.self) else { return [] }
         let cid = connection()
         var capacity: Int32 = 0
-        guard getCount(cid, 0, &capacity) == .success, capacity >= 0, capacity < 100_000 else { return false }
+        guard getCount(cid, 0, &capacity) == .success, capacity >= 0, capacity < 100_000 else { return [] }
         capacity += 256
         var windows = [CGWindowID](repeating: 0, count: Int(capacity))
         var actual: Int32 = 0
         guard getList(cid, 0, capacity, &windows, &actual) == .success,
-              actual >= 0, actual <= capacity, windows.prefix(Int(actual)).contains(window) else { return false }
+              actual >= 0, actual <= capacity else { return [] }
+        return Set(windows.prefix(Int(actual)))
+    }
+
+    static func isFullyVisible(_ window: CGWindowID, bounds: CGRect) -> Bool {
+        guard onScreenWindowIDs().contains(window) else { return false }
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success else { return false }
         var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
         guard CGGetActiveDisplayList(count, &displays, &count) == .success else { return false }
         return displays.prefix(Int(count)).contains { CGDisplayBounds($0).contains(bounds) }
+    }
+
+    /// Without this connection property CGDisplayHideCursor has no effect while
+    /// the app is in the background, so every synthetic drag shows the cursor
+    /// jumping to the menu bar. Set it before the first hide so counts balance.
+    static func allowCursorHidingInBackground() {
+        typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> CGError
+        guard let connection = symbol("CGSMainConnectionID", as: Connection.self),
+              let set = symbol("CGSSetConnectionProperty", as: SetProperty.self) else { return }
+        let cid = connection()
+        _ = set(cid, cid, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
     }
 
     private static func windowArray(_ windows: [CGWindowID]) -> CFArray? {
