@@ -75,6 +75,15 @@ final class AppModel {
         configurationChanged?()
     }
 
+    /// Keeps an icon hidden when its saved identity turns out to be a status
+    /// variant of the identity it now reports.
+    func adoptIdentityMerges(_ merges: [(variant: String, canonical: String)]) {
+        let adopted = merges.filter { hiddenIDs.contains($0.variant) }.map(\.canonical)
+        guard !hiddenIDs.isSuperset(of: adopted) else { return }
+        hiddenIDs.formUnion(adopted)
+        defaults.set(hiddenIDs.sorted(), forKey: "HiddenIconIDs")
+    }
+
     func refresh() async { await refreshHandler?() }
     func requestAccessibility() { accessibilityHandler?() }
     func requestScreenRecording() { recordingHandler?() }

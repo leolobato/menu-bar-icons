@@ -22,6 +22,9 @@ final class StatusBarController: NSObject {
     /// Icons whose layout last failed. Every attempt drags icons with the
     /// cursor, so the heartbeat and clicks must not retry it indefinitely.
     private var failedLayout: String?
+    /// Icons whose last layout hit a supposedly transient change. A second
+    /// consecutive one is not transient, so it stops retrying like a failure.
+    private var changedLayout: String?
     private var pendingLayout = false
     private var epoch = 0
     private var stopped = false
@@ -137,6 +140,7 @@ final class StatusBarController: NSObject {
     private func reconcile() async {
         let revision = epoch
         var attemptedLayout: String?
+        var dragged = false
         let force = pendingLayout
         pendingLayout = false
         model.isRefreshing = true
@@ -168,6 +172,10 @@ final class StatusBarController: NSObject {
             interfaceMonitor?.cancel()
             let discovered = try await engine.discover()
             try checkCurrent(revision)
+            for merge in engine.mergedIdentities {
+                log.notice("Icon identity \(merge.variant, privacy: .public) is a variant of \(merge.canonical, privacy: .public)")
+            }
+            model.adoptIdentityMerges(engine.mergedIdentities)
             managedItems = discovered
             publishItems()
             guard model.hasAccessibility && model.hasScreenRecording else {
@@ -196,15 +204,15 @@ final class StatusBarController: NSObject {
             let signature = discovered.map { "\($0.id):\($0.windowID):\(model.policy.shouldHide(id: $0.id, canMove: $0.isMovable))" }.sorted().joined(separator: "|")
             let boundaryID = engine.statusWindowID(for: boundary)
             let controlID = engine.statusWindowID(for: control)
-            let boundaryFrame = boundaryID.flatMap(windowBounds)
-            let controlFrame = controlID.flatMap(windowBounds)
-            let matchesLayout: Bool
-            if let boundaryFrame, let controlFrame {
-                matchesLayout = model.policy.matchesLayout(items: discovered.map {
-                    LayoutCandidate(id: $0.id, x: $0.bounds.minX, canMove: $0.isMovable, width: $0.bounds.width)
-                }, control: LayoutCandidate(id: "internal:control", x: controlFrame.minX, canMove: true),
-                boundaryMinX: boundaryFrame.minX, boundaryMaxX: boundaryFrame.maxX)
-            } else { matchesLayout = false }
+            var snapshot = layoutSnapshot(discovered, boundaryID: boundaryID, controlID: controlID)
+            if collapsed, !force, snapshot?.matches == false {
+                // Icon positions settle shortly after the spacer grows or an icon
+                // appears. Only a mismatch that persists warrants dragging icons.
+                try await Task.sleep(for: .milliseconds(600))
+                try checkCurrent(revision)
+                snapshot = layoutSnapshot(discovered, boundaryID: boundaryID, controlID: controlID)
+            }
+            let matchesLayout = snapshot?.matches ?? false
             if force || lastLayout != signature || !collapsed || !matchesLayout {
                 guard force || failedLayout != signature else {
                     // Keep the previous error until the icons, display or settings change.
@@ -212,6 +220,28 @@ final class StatusBarController: NSObject {
                     return
                 }
                 attemptedLayout = signature
+                log.notice("Layout needed: force=\(force), signatureChanged=\(self.lastLayout != signature), collapsed=\(self.collapsed), matches=\(matchesLayout), boundary=\(String(describing: snapshot?.boundary), privacy: .public)")
+                // A few misplaced icons are repaired in place. Many at once means
+                // the bar itself is off, which the full layout handles.
+                if !force, collapsed, let boundaryID, let controlID, let snapshot,
+                   EngineWindowServer.isFullyVisible(controlID, bounds: snapshot.controlFrame),
+                   let repair = model.policy.repair(items: snapshot.items, control: snapshot.control,
+                                                    boundaryMinX: snapshot.boundary.minX,
+                                                    boundaryMaxX: snapshot.boundary.maxX),
+                   repair.moveCount <= min(3, hidden.count),
+                   case let outcome = try await repairLayout(repair, items: discovered, boundaryID: boundaryID,
+                                                             controlID: controlID, revision: revision),
+                   outcome != .fallback {
+                    // Busy or held input: stay collapsed and retry on the next heartbeat.
+                    guard outcome == .repaired else { return }
+                    lastLayout = signature
+                    failedLayout = nil
+                    changedLayout = nil
+                    try await keepControlVisible(revision)
+                    model.statusMessage = "\(hidden.count) hidden icon\(hidden.count == 1 ? "" : "s") · click the menu bar button to open them."
+                    model.errorMessage = nil
+                    return
+                }
                 reveal()
                 try await Task.sleep(for: .milliseconds(150))
                 try checkCurrent(revision)
@@ -235,6 +265,7 @@ final class StatusBarController: NSObject {
                     // Move our invisible boundary, never the user's pinned or fixed icons.
                     let ownItem = ManagedMenuItem(id: "internal:boundary", windowID: boundaryID,
                         name: "overflow boundary", image: nil, bounds: ownBounds, isMovable: true)
+                    dragged = true
                     try await engine.move(ownItem, relativeTo: anchorID, toRight: false)
                 }
                 for id in plan.hiddenIDs {
@@ -243,6 +274,7 @@ final class StatusBarController: NSObject {
                           let current = engine.refresh(item),
                           let boundaryBounds = windowBounds(boundaryID) else { throw LayoutError.changed }
                     if current.bounds.maxX > boundaryBounds.minX + 2 {
+                        dragged = true
                         try await engine.move(current, relativeTo: boundaryID, toRight: false, adjacent: false)
                     }
                 }
@@ -251,6 +283,7 @@ final class StatusBarController: NSObject {
                 guard let edge = windowBounds(boundaryID)?.maxX else { throw LayoutError.unavailable }
                 for item in discovered where !model.policy.shouldHide(id: item.id, canMove: item.isMovable) {
                     guard let current = engine.refresh(item), current.bounds.minX >= edge - 2 else {
+                        log.notice("Visible icon \(item.name, privacy: .public) is left of the boundary after layout")
                         throw LayoutError.changed
                     }
                 }
@@ -258,6 +291,7 @@ final class StatusBarController: NSObject {
                 collapsed = true
                 lastLayout = signature
                 failedLayout = nil
+                changedLayout = nil
             }
             try await keepControlVisible(revision)
             model.statusMessage = "\(hidden.count) hidden icon\(hidden.count == 1 ? "" : "s") · click the menu bar button to open them."
@@ -268,12 +302,74 @@ final class StatusBarController: NSObject {
             reveal()
             lastLayout = nil
             // Icons appearing mid-layout, such as the camera indicator, are
-            // transient. Only failed drags would repeat on the next attempt.
-            if let attemptedLayout, !(error is LayoutError) { failedLayout = attemptedLayout }
+            // transient, so they get one retry. Failed drags, or a change that
+            // repeats, wait until the icons, display or settings change.
+            if let attemptedLayout {
+                let repeated = dragged && changedLayout == attemptedLayout
+                if !(error is LayoutError) || repeated { failedLayout = attemptedLayout }
+                changedLayout = error is LayoutError && dragged ? attemptedLayout : nil
+            }
             log.error("Layout failed: \(String(describing: error), privacy: .public)")
             model.errorMessage = error.localizedDescription
             model.statusMessage = "Icons remain visible because the layout could not be applied."
         }
+    }
+
+    private func layoutSnapshot(_ items: [ManagedMenuItem], boundaryID: CGWindowID?,
+                                controlID: CGWindowID?) -> LayoutSnapshot? {
+        guard let boundaryFrame = boundaryID.flatMap(windowBounds),
+              let controlFrame = controlID.flatMap(windowBounds) else { return nil }
+        let candidates = items.map { item in
+            let bounds = engine.refresh(item)?.bounds ?? item.bounds
+            return LayoutCandidate(id: item.id, x: bounds.minX, canMove: item.isMovable, width: bounds.width)
+        }
+        let control = LayoutCandidate(id: "internal:control", x: controlFrame.minX, canMove: true)
+        return LayoutSnapshot(items: candidates, control: control, controlFrame: controlFrame, boundary: boundaryFrame,
+            matches: model.policy.matchesLayout(items: candidates, control: control,
+                                                boundaryMinX: boundaryFrame.minX, boundaryMaxX: boundaryFrame.maxX))
+    }
+
+    /// Moves only the misplaced icons while the bar stays collapsed, so hidden
+    /// icons neither flash nor get dragged again. Returns false when the bar
+    /// still does not match, and the caller falls back to a full layout.
+    private func repairLayout(_ repair: LayoutRepair, items: [ManagedMenuItem], boundaryID: CGWindowID,
+                              controlID: CGWindowID, revision: Int) async throws -> RepairOutcome {
+        log.notice("Repairing layout: stranded=\(repair.stranded, privacy: .public) escaped=\(repair.escaped, privacy: .public)")
+        do {
+            for id in repair.escaped {
+                try checkCurrent(revision)
+                guard let item = items.first(where: { $0.id == id }), let current = engine.refresh(item) else { return .fallback }
+                try await engine.move(current, relativeTo: boundaryID, toRight: false, adjacent: false)
+            }
+            // macOS inserts a relaunched app's icon at the far left; its new
+            // home is beside the button, which is known to be drawn.
+            for id in repair.stranded {
+                try checkCurrent(revision)
+                guard let item = items.first(where: { $0.id == id }), item.isMovable,
+                      let current = engine.refresh(item) else { return .fallback }
+                try await engine.move(current, relativeTo: controlID, toRight: false)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch MenuBarItemEngine.EngineError.userInput, MenuBarItemEngine.EngineError.busy {
+            log.notice("Layout repair deferred until input is idle")
+            return .deferred
+        } catch {
+            log.error("Layout repair failed: \(String(describing: error), privacy: .public)")
+            return .fallback
+        }
+        try checkCurrent(revision)
+        let current = items.compactMap { engine.refresh($0) }
+        guard current.count == items.count, let boundary = windowBounds(boundaryID),
+              let control = windowBounds(controlID),
+              model.policy.matchesLayout(items: current.map {
+                  LayoutCandidate(id: $0.id, x: $0.bounds.minX, canMove: $0.isMovable, width: $0.bounds.width)
+              }, control: LayoutCandidate(id: "internal:control", x: control.minX, canMove: true),
+              boundaryMinX: boundary.minX, boundaryMaxX: boundary.maxX) else {
+            log.notice("Layout repair did not converge; running a full layout")
+            return .fallback
+        }
+        return .repaired
     }
 
     /// Icons right of the button take precedence over it, so on a crowded bar
@@ -553,6 +649,18 @@ private struct NativePresentation {
     let item: ManagedMenuItem
     let windows: Set<CGWindowID>
     let pid: pid_t
+}
+
+private struct LayoutSnapshot {
+    let items: [LayoutCandidate]
+    let control: LayoutCandidate
+    let controlFrame: CGRect
+    let boundary: CGRect
+    let matches: Bool
+}
+
+private enum RepairOutcome {
+    case repaired, deferred, fallback
 }
 
 private enum LayoutError: LocalizedError {

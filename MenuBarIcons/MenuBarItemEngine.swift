@@ -60,11 +60,49 @@ final class MenuBarItemEngine {
         let source: EngineAXItem
     }
     private var verifiedSources: [CGWindowID: VerifiedSource] = [:]
+    /// Some apps put their status in the AX identifier (OneDrive's sync state,
+    /// Twingate's connection state). A live window keeps its first identity,
+    /// and each later variant is saved as an alias of it, so a status change
+    /// is not treated as a new icon.
+    private var windowIdentities: [CGWindowID: String] = [:]
+    private var identityAliases: [String: String]
+    /// Identity variants merged during the last discovery, for preferences.
+    private(set) var mergedIdentities: [(variant: String, canonical: String)] = []
+    private static let aliasesKey = "IdentityAliases"
     private var operating = false
     private let mouseSource = CGEventSource(stateID: .hidSystemState)
 
     init() {
+        identityAliases = UserDefaults.standard.dictionary(forKey: Self.aliasesKey) as? [String: String] ?? [:]
         EngineWindowServer.allowCursorHidingInBackground()
+    }
+
+    /// Aliases persist only for an app's single icon. With several icons, a
+    /// window can briefly pair with a neighbor's AX element while the bar
+    /// shifts, and saving that would merge two icons for good.
+    private func stableIdentity(_ computed: String, window: CGWindowID, persist: Bool) -> String {
+        let resolved = identityAliases[computed] ?? computed
+        guard let previous = windowIdentities[window], previous != resolved,
+              Self.namespacePrefix(previous) == Self.namespacePrefix(resolved) else {
+            windowIdentities[window] = resolved
+            return resolved
+        }
+        guard persist else { return previous }
+        for (variant, canonical) in identityAliases where canonical == resolved {
+            identityAliases[variant] = previous
+        }
+        identityAliases[resolved] = previous
+        identityAliases[computed] = previous
+        identityAliases.removeValue(forKey: previous)
+        UserDefaults.standard.set(identityAliases, forKey: Self.aliasesKey)
+        mergedIdentities.append((resolved, previous))
+        if computed != resolved { mergedIdentities.append((computed, previous)) }
+        return previous
+    }
+
+    private static func namespacePrefix(_ identity: String) -> Substring? {
+        guard identity.hasPrefix("item:"), let end = identity.lastIndex(of: ":") else { return nil }
+        return identity[..<end]
     }
 
     func requestAccessibility() {
@@ -139,6 +177,7 @@ final class MenuBarItemEngine {
         }.value
         try Task.checkCancellation()
 
+        mergedIdentities = []
         var provisional: [(EngineWindow, String?, String, pid_t?, Bool)] = []
         var ownWindowPIDs: [CGWindowID: pid_t] = [:]
         for window in windows {
@@ -189,7 +228,7 @@ final class MenuBarItemEngine {
                 ?? ((source?.siblingCount == 1) ? "single-status-item" : nil)
             let identity = namespace.flatMap { namespace in
                 token.map { token in "item:" + Self.component(namespace) + ":" + Self.component(token) }
-            }
+            }.map { stableIdentity($0, window: window.id, persist: source?.siblingCount == 1) }
             let name = Self.displayName(source: source, legacyName: legacyApp?.localizedName,
                                         namespace: namespace, title: title)
             let pid = source?.pid ?? legacyApp?.processIdentifier
@@ -233,6 +272,7 @@ final class MenuBarItemEngine {
         unidentifiedIDs = unidentifiedIDs.filter { cachedItems[$0.key] != nil }
         let existingWindows = Set(windows.map(\.id))
         verifiedSources = verifiedSources.filter { existingWindows.contains($0.key) }
+        windowIdentities = windowIdentities.filter { existingWindows.contains($0.key) }
         return result.sorted { lhs, rhs in
             lhs.bounds.minY == rhs.bounds.minY
                 ? lhs.bounds.minX < rhs.bounds.minX : lhs.bounds.minY < rhs.bounds.minY

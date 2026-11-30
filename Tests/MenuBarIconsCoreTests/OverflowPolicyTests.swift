@@ -88,3 +88,33 @@ import Testing
     #expect(!MenuBarSpace.canReveal(itemWidth: 60, anchorMaxX: 142, usableMinX: 100, displayMaxX: 200))
     #expect(!MenuBarSpace.canReveal(itemWidth: 24, anchorMaxX: 210, usableMinX: 100, displayMaxX: 200))
 }
+
+@Test func repairMovesOnlyIconsOnTheWrongSide() {
+    let policy = OverflowPolicy(hiddenIDs: ["one", "two", "late"])
+    let control = LayoutCandidate(id: "control", x: 130, canMove: true, width: 20)
+    // A relaunched visible app lands at the far left, behind the boundary.
+    let repair = policy.repair(items: [
+        LayoutCandidate(id: "relaunched", x: -1050, canMove: true, width: 20),
+        LayoutCandidate(id: "one", x: -1030, canMove: true, width: 10),
+        LayoutCandidate(id: "two", x: -1020, canMove: true, width: 10),
+        LayoutCandidate(id: "late", x: 110, canMove: true, width: 10),
+        LayoutCandidate(id: "pinned", x: 101, canMove: true, width: 20)
+    ], control: control, boundaryMinX: -1000, boundaryMaxX: 100)
+    #expect(repair == LayoutRepair(stranded: ["relaunched"], escaped: ["late"]))
+}
+
+@Test func arrangedBarNeedsNoRepair() {
+    let policy = OverflowPolicy(hiddenIDs: ["hidden"])
+    let repair = policy.repair(items: [
+        LayoutCandidate(id: "hidden", x: -1010, canMove: true, width: 10),
+        LayoutCandidate(id: "pinned", x: 101, canMove: true, width: 20)
+    ], control: LayoutCandidate(id: "control", x: 130, canMove: true, width: 20), boundaryMinX: -1000, boundaryMaxX: 100)
+    #expect(repair?.moveCount == 0)
+}
+
+@Test func misplacedControlRequiresFullLayout() {
+    let policy = OverflowPolicy(hiddenIDs: ["hidden"])
+    #expect(policy.repair(items: [LayoutCandidate(id: "hidden", x: -1010, canMove: true, width: 10)],
+                          control: LayoutCandidate(id: "control", x: -1050, canMove: true, width: 20),
+                          boundaryMinX: -1000, boundaryMaxX: 100) == nil)
+}
