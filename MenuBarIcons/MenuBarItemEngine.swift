@@ -146,7 +146,11 @@ final class MenuBarItemEngine {
                                               executable: Bundle.main.executableURL?.path, name: nil)
         let children = EngineAccessibility.items(in: [application]).filter { $0.identifier == identifier }
         guard children.count == 1, let child = children.first else { return nil }
-        let matches = windows.filter { child.matches($0.bounds) }
+        // The hosted window is titled with the item's autosave name. Prefer it:
+        // AX frames lag the windows whenever an icon changes width, so matching
+        // by position can then find nothing, or a neighbor.
+        let titled = windows.filter { $0.title == statusItem.autosaveName }
+        let matches = titled.count == 1 ? titled : windows.filter { child.matches($0.bounds) }
         guard matches.count == 1, let window = matches.first else { return nil }
         eventPIDs[window.id] = getpid()
         verifiedSources[window.id] = VerifiedSource(ownerPID: window.ownerPID, windowTitle: window.title,

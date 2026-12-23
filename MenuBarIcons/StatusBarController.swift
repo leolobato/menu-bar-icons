@@ -202,14 +202,17 @@ final class StatusBarController: NSObject {
                 return
             }
             let signature = discovered.map { "\($0.id):\($0.windowID):\(model.policy.shouldHide(id: $0.id, canMove: $0.isMovable))" }.sorted().joined(separator: "|")
-            let boundaryID = engine.statusWindowID(for: boundary)
-            let controlID = engine.statusWindowID(for: control)
+            var boundaryID = engine.statusWindowID(for: boundary)
+            var controlID = engine.statusWindowID(for: control)
             var snapshot = layoutSnapshot(discovered, boundaryID: boundaryID, controlID: controlID)
-            if collapsed, !force, snapshot?.matches == false {
+            if collapsed, !force, snapshot?.matches != true {
                 // Icon positions settle shortly after the spacer grows or an icon
-                // appears. Only a mismatch that persists warrants dragging icons.
+                // appears or resizes. Only a mismatch, or a missing window, that
+                // persists warrants revealing the bar and dragging icons.
                 try await Task.sleep(for: .milliseconds(600))
                 try checkCurrent(revision)
+                boundaryID = engine.statusWindowID(for: boundary)
+                controlID = engine.statusWindowID(for: control)
                 snapshot = layoutSnapshot(discovered, boundaryID: boundaryID, controlID: controlID)
             }
             let matchesLayout = snapshot?.matches ?? false
